@@ -426,6 +426,31 @@ extensions/voice/sherpa-onnx-node.d.ts      Type declarations for the optional n
 
 ---
 
+## For other extensions
+
+A finished dictation is published on Pi's inter-extension event bus, after its text has already
+reached the editor:
+
+```ts
+pi.events.on("voicekit:transcript", ({ text, written, mode, at }) => {
+	// notify-send, a local history, a counter…
+});
+```
+
+| Field | Meaning |
+|---|---|
+| `text` | the transcript that was handed to the editor sink |
+| `written` | how much of it reached the buffer — a lower bound, as in the sink's own result |
+| `mode` | `"paste"` / `"remainder"` (landed), `"fallback"` (partly lost), `"no-ui"` (never emitted) |
+| `at` | epoch milliseconds of the write |
+
+`no-ui` writes and empty transcripts are never emitted. The event is fire-and-forget: it is emitted
+after the write, and a subscriber that throws cannot cost a dictation its text. The reference use is
+a desktop notification, which matters when a dictation takes long enough to look away from the
+terminal — a CPU-only Whisper Large v3 pass on a 10 s dictation runs 30–40 s.
+
+---
+
 ## Configuration
 
 Settings stored in Pi's settings files under the `voice` key:

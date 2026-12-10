@@ -1,10 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
 	insertTranscript,
 	MAX_CHUNK_CHARS,
 	MAX_CHUNK_LINES,
 	planChunks,
+	setTranscriptReadyHook,
 	type EditorSinkHost,
+	type TranscriptReadyEvent,
 } from "../extensions/voice/editor-sink";
 
 /**
@@ -396,5 +398,66 @@ describe("insertTranscript — written is a lower bound", () => {
 				}
 			}
 		}
+	});
+});
+
+describe("insertTranscript — the transcript-ready hook", () => {
+	afterEach(() => setTranscriptReadyHook(null));
+
+	test("fires once with the text, the write mode and the delivered length", () => {
+		const seen: TranscriptReadyEvent[] = [];
+		setTranscriptReadyHook((event) => seen.push(event));
+		const fake = createFakeHost();
+
+		const result = insertTranscript(fake.host, "سلام این یک آزمایش است");
+
+		expect(seen.length).toBe(1);
+		expect(seen[0]?.text).toBe("سلام این یک آزمایش است");
+		expect(seen[0]?.mode).toBe("paste");
+		expect(seen[0]?.written).toBe(result.written);
+	});
+
+	test("reports `no-ui` for a host that cannot insert, so a subscriber can filter it", () => {
+		const seen: TranscriptReadyEvent[] = [];
+		setTranscriptReadyHook((event) => seen.push(event));
+
+		insertTranscript(createFakeHost({ hasUI: false }).host, "not inserted anywhere");
+
+		expect(seen.length).toBe(1);
+		expect(seen[0]?.mode).toBe("no-ui");
+		expect(seen[0]?.written).toBe(0);
+	});
+
+	test("reports a partial write as `remainder`, never as a silent success", () => {
+		const seen: TranscriptReadyEvent[] = [];
+		setTranscriptReadyHook((event) => seen.push(event));
+		const fake = createFakeHost({ onPaste: (index) => (index === 0 ? "throw-before" : "land") });
+
+		insertTranscript(fake.host, "c".repeat(3000));
+
+		expect(seen.length).toBe(1);
+		expect(seen[0]?.mode).toBe("remainder");
+	});
+
+	test("a throwing listener never costs the dictation its write", () => {
+		setTranscriptReadyHook(() => {
+			throw new Error("listener boom");
+		});
+		const fake = createFakeHost();
+
+		const result = insertTranscript(fake.host, "the words still land");
+
+		expect(result.mode).toBe("paste");
+		expect(fake.host.getEditorText()).toBe("the words still land");
+	});
+
+	test("clearing the hook stops the notifications", () => {
+		const seen: TranscriptReadyEvent[] = [];
+		setTranscriptReadyHook((event) => seen.push(event));
+		setTranscriptReadyHook(null);
+
+		insertTranscript(createFakeHost().host, "quiet");
+
+		expect(seen).toEqual([]);
 	});
 });

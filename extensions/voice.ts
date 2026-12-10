@@ -109,6 +109,7 @@ import { createRecordingOwner, resolvePreviewModelDir } from "./voice/preview-en
 import type { VoiceState } from "./voice/recording-controller";
 import { createRecordingLifecycle } from "./voice/recording-lifecycle";
 import { createPreviewRetirement } from "./voice/preview-retirement";
+import { setTranscriptReadyHook } from "./voice/editor-sink";
 import { createRecordingController } from "./voice/recording-controller";
 import { createRecordingPresenter } from "./voice/recording-presenter";
 
@@ -436,6 +437,24 @@ function abortSession(session: LocalSession | null): void {
 // ─── Extension ───────────────────────────────────────────────────────────────
 
 export default function (pi: ExtensionAPI) {
+	// Republish every finished dictation on Pi's inter-extension event bus, so other extensions can
+	// react to it (desktop notification, history, metrics) without this one knowing they exist.
+	// `insertTranscript` reports after the editor write, so this can never delay or break it.
+	try {
+		setTranscriptReadyHook((event) => {
+			if (event.mode === "no-ui" || event.written === 0) return;
+			// Absent on a Pi older than the event bus; the dictation must not care.
+			pi.events?.emit("voicekit:transcript", {
+				text: event.text,
+				written: event.written,
+				mode: event.mode,
+				at: Date.now(),
+			});
+		});
+	} catch (err) {
+		voiceDebug("transcript-ready hook registration threw", { error: safeErrorText(err) });
+	}
+
 	let config = DEFAULT_CONFIG;
 	let configSource: VoiceSettingsScope | "default" = "default";
 	let currentCwd = process.cwd();

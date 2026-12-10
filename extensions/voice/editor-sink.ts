@@ -240,14 +240,48 @@ function recover(
 	return { mode: "remainder", written: written + deliveredChars(remainder) };
 }
 
+// ─── Transcript-ready hook ───────────────────────────────────────────────────
+//
+// A finished dictation leaves this module with no way for anyone else to learn about it: the
+// editor write is the extension's only outward signal. This optional, single-slot listener lets the
+// extension republish the result on Pi's inter-extension event bus (and lets a test observe every
+// write), without the recording path learning anything about its consumers. The listener runs after
+// the write has already happened and can never cost the dictation anything.
+
+export interface TranscriptReadyEvent {
+	/** The transcript handed to `insertTranscript`. */
+	text: string;
+	/** How much of it reached the editor, as reported to the caller. */
+	written: number;
+	/** The write mode, so a listener can tell a full insert from a partial one. */
+	mode: SinkResult["mode"];
+}
+
+let transcriptReadyHook: ((event: TranscriptReadyEvent) => void) | null = null;
+
+/** Register (or clear, with `null`) the listener told about every inserted transcript. */
+export function setTranscriptReadyHook(hook: ((event: TranscriptReadyEvent) => void) | null): void {
+	transcriptReadyHook = hook;
+}
+
 /**
- * Inserts a finished transcript at the cursor.
+ * Inserts a finished transcript at the cursor, then tells the registered listener.
  *
  * Without a UI the runner injects no-op editor verbs, so a missing-method check would never fire and
  * the content comparison in `recover()` would read an always-empty buffer and call every paste
  * failed. `hasUI` is the real gate: without it nothing is called at all.
  */
 export function insertTranscript(host: EditorSinkHost, text: string): SinkResult {
+	const result = writeTranscript(host, text);
+	try {
+		transcriptReadyHook?.({ text, written: result.written, mode: result.mode });
+	} catch {
+		/* SAFETY: a listener must never cost a dictation its write */
+	}
+	return result;
+}
+
+function writeTranscript(host: EditorSinkHost, text: string): SinkResult {
 	if (!host.hasUI) return { mode: "no-ui", written: 0 };
 
 	const chunks = planChunks(text);

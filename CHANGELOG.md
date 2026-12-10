@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Every finished dictation is published as `voicekit:transcript` on Pi's inter-extension event
+  bus.** `pi.events.emit("voicekit:transcript", { text, written, mode, at })` fires after the text has
+  already reached the editor, so other extensions can react to a dictation — a desktop notification
+  while a CPU-only Whisper Large v3 pass runs, a local history, metrics — without patching this one.
+  A write with no editor behind it and an empty transcript are never announced, a Pi without an event
+  bus keeps working, and a subscriber that throws cannot cost a dictation its write.
+
 ## [0.6.8] - 2026-11-22
 
 ### Fixed
